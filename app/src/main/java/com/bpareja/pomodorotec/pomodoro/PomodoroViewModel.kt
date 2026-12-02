@@ -138,11 +138,20 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
     fun pauseTimer() {
         countDownTimer?.cancel()
         _isRunning.value = false
-        // Actualizar notificación si quieres aquí
+        // Actualiza la notificación: muestra el botón "Reanudar"
+        showNotification("", "", isPaused = true)
+    }
+
+    fun resumeTimer() {
+        startTimer()
+        // Actualiza la notificación: vuelve a mostrar el botón "Pausar"
+        showNotification("", "")
     }
 
     fun resetTimer() {
         countDownTimer?.cancel()
+        // Quita la notificación al terminar
+        NotificationManagerCompat.from(context).cancel(MainActivity.NOTIFICATION_ID)
         _isRunning.value = false
         _currentPhase.value = Phase.FOCUS
         timeRemainingInMillis = 25 * 60 * 1000L
