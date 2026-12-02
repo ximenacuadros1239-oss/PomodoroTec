@@ -59,6 +59,8 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
     // Variables de control del timer
     private var countDownTimer: CountDownTimer? = null
 
+    private var completedPomodoros = 0 // Pomodoros completados en la sesión
+
     private var totalTimeInMillis: Long = 25 * 60 * 1000L // Tiempo total (25 min)
     private var timeRemainingInMillis: Long = 25 * 60 * 1000L // Tiempo inicial para FOCUS
 
@@ -107,7 +109,10 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
                 _isRunning.value = false
                 _progress.value = 1f
                 when (_currentPhase.value) {
-                    Phase.FOCUS -> startBreakSession()
+                    Phase.FOCUS -> {
+                        completedPomodoros++
+                        startBreakSession()
+                    }
                     Phase.BREAK -> startFocusSession()
                     null -> {}
                 }
