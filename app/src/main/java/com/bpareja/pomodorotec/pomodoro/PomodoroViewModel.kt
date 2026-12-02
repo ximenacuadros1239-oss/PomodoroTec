@@ -7,7 +7,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.graphics.Color
-import android.media.RingtoneManager
 import android.os.CountDownTimer
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
@@ -177,96 +176,74 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
 
     // ----------------- NOTIFICACIÓN AVANZADA ------------------------
 
-    private fun showNotification(title: String, message: String) {
-        val intent = Intent(context, MainActivity::class.java).apply {
+    private fun showNotification(title: String, message: String, isPaused: Boolean = false) {
+        val isFocus = _currentPhase.value == Phase.FOCUS
+        val minutes = totalTimeInMillis / 60000
+        val remaining = _timeLeft.value ?: "00:00"
+
+        // Al tocar la notificación, se abre la app
+        val openIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
         }
         val pendingIntent = PendingIntent.getActivity(
-            context, 0, intent, PendingIntent.FLAG_IMMUTABLE
+            context, 0, openIntent, PendingIntent.FLAG_IMMUTABLE
         )
 
-        val customTitle = when (_currentPhase.value) {
-            Phase.FOCUS -> "🎯 ¡Tiempo de Concentración!"
-            Phase.BREAK -> "☕ ¡Momento de Descanso!"
-            else -> title
+        // Textos según la fase y el estado
+        val customTitle = if (isFocus) "🎯 Hora de concentrarte" else "☕ Hora de descansar"
+        val customMessage = when {
+            isPaused -> "⏸ En pausa · Restan $remaining"
+            isFocus -> "Enfócate durante $minutes minutos. ¡Tú puedes!"
+            else -> "Descansa $minutes minutos. Pomodoros completados hoy: $completedPomodoros"
         }
-        val formattedTime = _timeLeft.value?.let { if (it != "00:00") it else "Finalizado" } ?: "25:00"
-        val customMessage = when (_currentPhase.value) {
-            Phase.FOCUS -> "⏰ Restan $formattedTime\n💪 ¡Mantén el enfoque!"
-            Phase.BREAK -> "⏰ Restan $formattedTime\n🧘‍♂️ ¡Relájate unos minutos!"
-            else -> message
-        }
+
+        // Imagen: pequeña al contraer, grande al expandir
         val bigImage = BitmapFactory.decodeResource(
             context.resources,
-            if (_currentPhase.value == Phase.FOCUS) R.drawable.focus_image
-            else R.drawable.break_image
+            if (isFocus) R.drawable.focus_image else R.drawable.break_image
         )
-        val style = NotificationCompat.BigPictureStyle().bigPicture(bigImage)
+        val style = NotificationCompat.BigPictureStyle()
+            .bigPicture(bigImage)
+            .bigLargeIcon(null as android.graphics.Bitmap?)
+            .setSummaryText(customMessage)
 
-        val notificationColor = if (_currentPhase.value == Phase.FOCUS) Color.rgb(178, 34, 34) else Color.rgb(46, 139, 87)
-
-        val vibrationPattern = if (_currentPhase.value == Phase.FOCUS)
-            longArrayOf(0, 100, 100, 100)
-        else
-            longArrayOf(0, 500, 500)
-
-        // Intents para acciones
-        val pauseIntent = Intent(context, PomodoroReceiver::class.java).apply { action = "PAUSE_TIMER" }
-        val pausePendingIntent = PendingIntent.getBroadcast(
-            context, 1, pauseIntent, PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val resumeIntent = Intent(context, PomodoroReceiver::class.java).apply { action = "RESUME_TIMER" }
-        val resumePendingIntent = PendingIntent.getBroadcast(
-            context, 2, resumeIntent, PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val skipIntent = Intent(context, PomodoroReceiver::class.java).apply { action = "SKIP_BREAK" }
-        val skipPendingIntent = PendingIntent.getBroadcast(
-            context, 3, skipIntent, PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val endIntent = Intent(context, PomodoroReceiver::class.java).apply { action = "END_TIMER" }
-        val endPendingIntent = PendingIntent.getBroadcast(
-            context, 4, endIntent, PendingIntent.FLAG_IMMUTABLE
+        // Crea el PendingIntent de un botón de acción
+        fun actionIntent(code: Int, act: String) = PendingIntent.getBroadcast(
+            context, code,
+            Intent(context, PomodoroReceiver::class.java).apply { action = act },
+            PendingIntent.FLAG_IMMUTABLE
         )
 
         val progress = ((timeRemainingInMillis * 100) / totalTimeInMillis).toInt()
 
         val builder = NotificationCompat.Builder(context, MainActivity.CHANNEL_ID)
             .setSmallIcon(
-                if (_currentPhase.value == Phase.FOCUS) R.drawable.baseline_center_focus_strong_24
+                if (isFocus) R.drawable.baseline_center_focus_strong_24
                 else R.drawable.baseline_free_breakfast_24
             )
             .setContentTitle(customTitle)
             .setContentText(customMessage)
+            .setSubText(if (isFocus) "Concentración" else "Descanso")
+            .setLargeIcon(bigImage)
             .setStyle(style)
-            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setColor(if (isFocus) Color.rgb(178, 34, 34) else Color.rgb(46, 139, 87))
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setOnlyAlertOnce(true)
             .setContentIntent(pendingIntent)
             .setAutoCancel(true)
-            .setColor(notificationColor)
-            .setColorized(true)
-            .setLights(notificationColor, 1000, 1000)
-            .setVibrate(vibrationPattern)
             .setProgress(100, progress, false)
-            .setSound(
-                RingtoneManager.getDefaultUri(
-                    if (_currentPhase.value == Phase.FOCUS) RingtoneManager.TYPE_RINGTONE
-                    else RingtoneManager.TYPE_NOTIFICATION
-                )
-            )
-            // Botones
-            .addAction(R.drawable.baseline_pause_circle_24, "Pausar", pausePendingIntent)
-            .addAction(R.drawable.ic_resume, "Reanudar", resumePendingIntent)
-            .addAction(R.drawable.ic_stop, "Terminar", endPendingIntent)
 
-        if (_currentPhase.value == Phase.BREAK) {
-            builder.addAction(
-                R.drawable.ic_skip,
-                "Saltar Descanso",
-                skipPendingIntent
-            )
+        // Botones según el estado
+        if (isPaused) {
+            builder.addAction(R.drawable.ic_resume, "Reanudar", actionIntent(2, "RESUME_TIMER"))
+        } else {
+            builder.addAction(R.drawable.baseline_pause_circle_24, "Pausar", actionIntent(1, "PAUSE_TIMER"))
+        }
+        builder.addAction(R.drawable.ic_stop, "Terminar", actionIntent(4, "END_TIMER"))
+        if (!isFocus) {
+            builder.addAction(R.drawable.ic_skip, "Saltar descanso", actionIntent(3, "SKIP_BREAK"))
         }
 
         with(NotificationManagerCompat.from(context)) {
